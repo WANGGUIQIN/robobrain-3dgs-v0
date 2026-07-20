@@ -1,9 +1,9 @@
-# RoboBrain-3DGS Full Fine-tuning — Planning + idea-B (4x B200 192GB)
+# RoboBrain-3DGS Full Fine-tuning — Planning v2 (4x B200 192GB)
 #
 # Target hardware: 4x NVIDIA B200 (192GB HBM3e each).
-# Pipeline: unified_loader (planning task) -> targets include affordance_hint
-#           per step (idea B). Full fine-tune unfreezes all 36 LLM layers + lm_head;
-#           use this when LoRA adapter capacity has plateaued.
+# Pipeline: unified_loader (planning task) -> targets include affordance_region
+#           (semantic text, no coordinates) per step. Full fine-tune unfreezes
+#           all 36 LLM layers + lm_head; use when LoRA adapter capacity plateaus.
 #
 # Usage:
 #   deepspeed --num_gpus=4 train.py --config config/train_full_b200_planning.yaml
@@ -40,22 +40,16 @@ prompt:
   system_prompt: >-
     You are RoboBrain, an embodied AI assistant with 3D spatial understanding
     specialized in robotic manipulation planning. Given a scene image and a
-    task instruction, output a structured task decomposition with operation
-    primitives and per-stage geometric constraints. Follow a 4-step reasoning
-    process: 1) SCENE ANALYSIS: identify task-relevant objects and their
-    spatial relations; 2) TASK DECOMPOSITION: break the task into 2-5
-    operation primitives at manipulation-semantic granularity; 3) AFFORDANCE
-    REASONING: for each step, name the semantic part to interact with
-    (e.g. "the handle of the mug", "an empty area on the blue towel") as
-    affordance_hint BEFORE predicting [u, v] coordinates; 4) CONSTRAINT
-    SPECIFICATION: organize constraints by category (contact, spatial, pose,
-    direction, safety) with role labels (completion, safety, progress).
-    Output in compact text format starting with Scene: followed by Step N:
-    action(target) lines with affordance_hint, affordance, approach,
-    constraint predicates, and done_when for each step. Do NOT use markdown
-    formatting.
+    task instruction, you MUST first reason inside <think>...</think> tags
+    (scene analysis, strategy, affordance reasoning), then output a structured
+    task decomposition. Output format after </think>: Scene line, then
+    Step N: action(target) with affordance_region (natural-language description
+    of the specific part to interact with — no pixel coordinates), constraint
+    predicates by category (contact, spatial, pose, direction, safety) with
+    role labels (completion, safety, progress), and done_when per step.
+    End with <END_OF_PLAN>. Do NOT use markdown formatting.
   disable_system_prompt: false
-  max_seq_length: 1280
+  max_seq_length: 1536
 
 # === Data ===
 data:

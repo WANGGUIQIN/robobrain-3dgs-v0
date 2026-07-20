@@ -48,6 +48,26 @@ SUPPORTED_VLM = {
 }
 
 
+def _run_visual(visual, pixel_values, grid_thw):
+    """Version-compat wrapper for the Qwen3-VL vision tower (ported from v0).
+
+    Returns the spatially-merged visual tokens [total_merged_tokens, D].
+    - transformers <= 4.56-era Qwen3-VL: forward(return_dict=True) gives an
+      output object whose .pooler_output holds the merged features.
+    - transformers 4.57+: forward returns a plain tuple
+      (merged_hidden_states, deepstack_feature_list); the merged hidden
+      states are the same spatially-merged features. DeepStack early-layer
+      injection is not used by this custom pipeline (matches the original
+      training runs, which only injected the merged tokens).
+    """
+    out = visual(pixel_values, grid_thw=grid_thw)
+    if isinstance(out, tuple):
+        return out[0]
+    if hasattr(out, "pooler_output") and out.pooler_output is not None:
+        return out.pooler_output
+    return out
+
+
 class GaussianTokenProjector(nn.Module):
     """Project 3D Gaussian tokens to match VLM's hidden dimension.
 
@@ -199,7 +219,7 @@ class RoboBrain3DGS_VLM(nn.Module):
             vit_tokens: [B, N_2d, llm_hidden_dim]
         """
         B = image_grid_thw.shape[0]
-        visual_out = self._get_visual()(pixel_values, grid_thw=image_grid_thw)
+        visual_out = _run_visual(self._get_visual(), pixel_values, image_grid_thw)
         # visual_out is [total_tokens, D] (flat across batch)
         N_2d = visual_out.shape[0] // B
         return visual_out.reshape(B, N_2d, -1)
@@ -282,11 +302,9 @@ class RoboBrain3DGS_VLM(nn.Module):
         # Step 2: Run ViT if pixel_values provided (native 2D path)
         vit_tokens = None
         if pixel_values is not None and image_grid_thw is not None:
-            visual_out = self._get_visual()(
-                pixel_values, grid_thw=image_grid_thw, return_dict=True,
-            )
-            # pooler_output is the spatially-merged visual features
-            visual_embeds = visual_out.pooler_output  # [total_patches, hidden_dim]
+            visual_embeds = _run_visual(
+                self._get_visual(), pixel_values, image_grid_thw,
+            )  # [total_patches, hidden_dim] spatially-merged visual features
 
             # Inject 2D tokens at <image_pad> positions (standard VLM path)
             image_token_id = self.vlm.config.image_token_id
@@ -376,10 +394,9 @@ class RoboBrain3DGS_VLM(nn.Module):
         # Visual encoding (2D ViT path)
         vit_tokens = None
         if pixel_values is not None and image_grid_thw is not None:
-            visual_out = self._get_visual()(
-                pixel_values, grid_thw=image_grid_thw, return_dict=True,
+            visual_embeds = _run_visual(
+                self._get_visual(), pixel_values, image_grid_thw,
             )
-            visual_embeds = visual_out.pooler_output
             image_token_id = self.vlm.config.image_token_id
             image_mask = input_ids == image_token_id
             if image_mask.any():

@@ -31,55 +31,36 @@ DEFAULT_SYSTEM_PROMPT = (
 
 PLANNING_SYSTEM_PROMPT = (
     "You are RoboBrain, an embodied AI assistant with 3D spatial understanding "
-    "specialized in robotic manipulation planning. "
-    "Given a scene image and a task instruction, output a structured task "
-    "decomposition with operation primitives and per-stage geometric constraints. "
-    "Follow a 3-step reasoning process: "
-    "1) SCENE ANALYSIS: identify task-relevant objects and their spatial relations; "
-    "2) TASK DECOMPOSITION: break the task into 2-5 operation primitives at "
-    "manipulation-semantic granularity; "
-    "3) CONSTRAINT SPECIFICATION: for each stage, specify constraints organized by "
-    "category (contact, spatial, pose, direction, safety) with role labels "
-    "(completion, safety, progress).\n\n"
-    "AFFORDANCE GROUNDING (critical): for each step, the affordance point [u, v] "
-    "must land on the FUNCTIONAL PART of the relevant object, NOT its geometric "
-    "center. The affordance_hint field is the natural-language description of "
-    "that functional part — emit it BEFORE the [u, v] coordinate so the language "
-    "head conditions the visual head.\n\n"
-    "HOW TO WRITE A GOOD affordance_hint (this hint is consumed by an "
-    "open-vocabulary visual grounding model, so it must be a SPECIFIC, "
-    "VISUALLY DISTINCTIVE noun phrase, never a template):\n"
-    "  1) LOOK AT THE OBJECT FIRST. Name a part that actually exists in the "
-    "image. NEVER invent a part that isn't there. A bowl has no handle — "
-    "write 'the rim of the red bowl', not 'the handle of the red bowl'. "
-    "A ball has no grip — write 'the body of the yellow ball'. A bottle "
-    "without a handle has a neck — write 'the neck of the green bottle'.\n"
-    "  2) ADD A DISCRIMINATIVE MODIFIER whenever the scene contains more "
-    "than one similar object. Pick from: color, material, position "
-    "(left/right/front/back/top), size, or relation to another object. "
-    "Examples of good hints:\n"
-    "     - 'the curved metal handle on the left side of the steel kettle'\n"
-    "     - 'the rim of the white ceramic mug closer to the camera'\n"
-    "     - 'the wooden grip of the chef knife next to the cutting board'\n"
-    "     - 'the empty area on the wooden tray between the two plates'\n"
-    "     - 'the top opening of the smaller glass jar'\n"
-    "  3) MATCH THE PART TO THE ACTION (guideline, not a closed mapping — "
-    "pick whichever grip-able feature is actually visible):\n"
-    "     - reach / release: the object itself or its main body\n"
-    "     - grasp / pick / lift / pull / open / close: a grip-able feature — "
-    "prefer handle / knob / lid-grip / neck / stem / spout if one exists, "
-    "otherwise the rim / edge / body. Do NOT default to 'the handle of X' "
-    "when X has no visible handle.\n"
-    "     - place / transport: an empty area on the destination surface\n"
-    "     - insert: the top opening or slot of the destination\n"
-    "     - pour: the inside / mouth of the destination container\n"
-    "     - push / press: the center of the contact face\n"
-    "     - rotate / flip: the body of the object\n"
-    "     - wipe: the surface being wiped\n"
-    "  4) FOR DESTINATION-BEARING ACTIONS (transport / place / insert / "
-    "pour) the hint describes the DESTINATION, not the held object.\n\n"
-    "Coordinates [u, v] are normalized floats in [0.0, 1.0]. Never write "
-    "0-1000 pixel coordinates."
+    "specialized in robotic manipulation planning.\n\n"
+    "Given a scene image and a task instruction, you MUST first reason inside "
+    "<think>...</think> tags, then output a structured task decomposition.\n\n"
+    "REASONING PHASE (inside <think> tags):\n"
+    "  1) SCENE ANALYSIS: name every task-relevant object, describe spatial "
+    "relations (left/right/above/behind, approximate distances), and note "
+    "physical properties (fragile, articulated, liquid-containing, etc.).\n"
+    "  2) STRATEGY: state which objects to manipulate and in what order; "
+    "justify the ordering; flag potential failure modes (collision, instability).\n"
+    "  3) AFFORDANCE REASONING: for each planned step, explain WHY the chosen "
+    "interaction region is the right place to contact — mention the physical "
+    "feature (handle, rim, edge, flat surface) and why it suits the action.\n\n"
+    "PLAN PHASE (after </think>):\n"
+    "Output format: Scene line, then Step N: action(target) with "
+    "affordance_region, constraint predicates, and done_when per step. "
+    "End with <END_OF_PLAN>.\n\n"
+    "AFFORDANCE REGION RULES:\n"
+    "  - Output a natural-language description of the specific functional "
+    "part or surface area to interact with. Do NOT output pixel coordinates "
+    "or [u, v] values.\n"
+    "  - Name a part that actually EXISTS on the object. Never invent a "
+    "handle on a handle-less object (bowl, plate, ball).\n"
+    "  - Add a discriminative modifier (color, material, position, size) "
+    "when the scene has multiple similar objects.\n"
+    "  - Match the part to the action: reach/release → object body; "
+    "grasp → grip-able feature (handle, rim, edge); place/transport → "
+    "empty area on destination; push → center of contact face; "
+    "rotate/flip → body of the object.\n"
+    "  - For destination-bearing actions (transport/place/insert/pour), "
+    "the region describes the DESTINATION, not the held object."
 )
 
 DEFAULT_TASK_TYPE = "affordance"
@@ -129,22 +110,22 @@ TASK_TEMPLATES = {
         "sentence describes: {text}."
     ),
     # Task planning: decompose into operation primitives with constraints.
-    # affordance_hint requested per step before the (u, v) coord (idea B).
+    # affordance_region = semantic text (no coordinates); grounding is downstream.
     "planning": (
         'Analyze the scene and plan the manipulation steps to complete the '
         'task: "{text}". For each step, provide: the operation primitive '
         '(reach/grasp/transport/place/push/pull/insert/pour/rotate/release/flip/wipe), '
-        'target object, affordance_hint, affordance point [u, v], approach '
-        'direction [x, y, z], and constraints organized by category (contact, '
-        'spatial, pose, direction, safety) with role labels (completion, '
-        'safety, progress). The affordance_hint must (a) name a part that '
-        'actually exists on the object — never invent a handle on a bowl, '
-        'plate, ball or other handle-less object; (b) include a '
-        'discriminative modifier (color, material, position, or relation to '
-        'another object) when the scene has multiple similar objects; '
-        '(c) avoid generic template phrases like "the handle of X" unless '
-        'X actually has a visible handle. Include a done_when completion '
-        'condition for each step.'
+        'target object, affordance_region (a natural-language description of '
+        'the specific functional part or surface to interact with — do NOT '
+        'output pixel coordinates or [u, v] values), and constraints organized '
+        'by category (contact, spatial, pose, direction, safety) with role '
+        'labels (completion, safety, progress). The affordance_region must '
+        '(a) name a part that actually exists on the object — never invent '
+        'a handle on a bowl, plate, ball or other handle-less object; '
+        '(b) include a discriminative modifier (color, material, position, '
+        'or relation to another object) when the scene has multiple similar '
+        'objects. Include a done_when completion condition for each step. '
+        'End with <END_OF_PLAN>.'
     ),
     # General VQA: pass through as-is
     "general": "{text}",
@@ -156,12 +137,14 @@ TASK_TEMPLATES = {
 # ---------------------------------------------------------------------------
 
 _AFF_RE = re.compile(
-    # Match both "[0.5, 0.5]" and "[u=0.5, v=0.5]"
+    # Match both "[0.5, 0.5]" and "[u=0.5, v=0.5]" (legacy coordinate format)
     r"affordance[:\s]*\[\s*(?:u=)?([0-9.]+)[,\s]+(?:v=)?([0-9.]+)\s*\]", re.I,
 )
-# affordance_hint: short noun phrase describing the semantic part. Captures up
-# to a newline, period, or "affordance" keyword (whichever comes first) so we
-# don't slurp the coordinate line.
+# affordance_region: captures the full text description to end of line.
+_REGION_RE = re.compile(
+    r"affordance_region[:\s]+(.+?)(?:\s*$|\n)", re.I | re.MULTILINE,
+)
+# Legacy affordance_hint (backward compat with old format)
 _HINT_RE = re.compile(
     r"affordance_hint[:\s]+([^\n.]+?)(?=\s*(?:\n|\.|affordance[:\s]*\[))", re.I,
 )
@@ -244,28 +227,45 @@ _SCENE_RE = re.compile(r"^Scene:\s*(.+)$", re.I | re.M)
 def parse_planning_output(text: str) -> dict:
     """Parse task planning output into structured steps with constraints.
 
-    Handles both the new format (with constraint categories and Scene line)::
+    R1-style format (primary)::
 
+        <think>
+        The scene contains a red block on the left ...
+        </think>
         Scene: red_block, blue_plate, table
         Step 1: reach(red_block)
-          affordance: [0.35, 0.48], approach: [0.00, 0.00, -1.00]
+          affordance_region: the top surface of the red block
           contact: gripper_state(open) [progress]
           spatial: distance(gripper, red_block, <, 0.03) [completion]
-          safety: no_collision(gripper, blue_plate)
           done_when: distance(gripper, red_block) < 0.03 AND gripper_state(open)
 
-    and the legacy format (flat gripper field, no categories)::
-
-        Step 1: reach(cup handle)
-          affordance: [0.35, 0.42], approach: [0, 1, 0], gripper: open
-          done_when: gripper_near(cup_handle)
+    Also handles legacy formats without <think> block (backward compat).
 
     Returns:
-        dict with keys: scene_objects (list), steps (list of step dicts).
-        Each step dict has: step, action, target, destination (optional),
-        affordance, approach, constraints (dict of category->list), done_when.
+        dict with keys: reasoning (str or None), goal (list of {pred, args}),
+        scene_objects (list), steps (list of step dicts). Each step dict has:
+        step, action, target, destination (optional), affordance_region,
+        constraints (dict of category->list), done_when.
     """
-    result = {"scene_objects": [], "steps": []}
+    result = {"reasoning": None, "goal": [], "scene_objects": [], "steps": []}
+
+    # Extract R1-style <think> block if present
+    think_m = re.search(r"<think>(.*?)</think>", text, re.DOTALL | re.I)
+    if think_m:
+        result["reasoning"] = think_m.group(1).strip()
+        # Remove the think block so it doesn't interfere with step parsing
+        text = text[:think_m.start()] + text[think_m.end():]
+
+    # Extract Goal: line (MPC termination contract). One line, predicates
+    # separated by ";". Use the same _PRED_RE that step constraints use so
+    # the predicate vocabulary stays unified.
+    goal_m = re.search(r"^Goal:\s*(.+)$", text, re.I | re.M)
+    if goal_m:
+        for pm in _PRED_RE.finditer(goal_m.group(1)):
+            result["goal"].append({
+                "pred": pm.group(1),
+                "args": [a.strip() for a in pm.group(2).split(",") if a.strip()],
+            })
 
     # Parse scene objects
     scene_m = _SCENE_RE.search(text)
@@ -330,18 +330,21 @@ def parse_planning_output(text: str) -> dict:
         if "step" not in step:
             continue
 
-        # Parse affordance_hint (idea B: semantic part description per step)
-        m = _HINT_RE.search(part)
+        # Parse affordance_region (primary) or legacy affordance_hint
+        m = _REGION_RE.search(part)
         if m:
-            step["affordance_hint"] = m.group(1).strip().strip(".,;")
+            step["affordance_region"] = m.group(1).strip().strip(".,;")
+        else:
+            m = _HINT_RE.search(part)
+            if m:
+                step["affordance_region"] = m.group(1).strip().strip(".,;")
 
-        # Parse affordance
+        # Legacy: parse coordinates if present (backward compat)
         m = _AFF_RE.search(part)
         if m:
             step["affordance"] = [float(m.group(1)), float(m.group(2))]
 
-        # Parse approach (handle "approach: [...]", "approach=[...]",
-        # and "approach: [x=..., y=..., z=...]")
+        # Legacy: parse approach if present
         app_m = re.search(
             r"approach[=:\s]+\[\s*(?:x=)?([-0-9.e+]+)[,\s]+"
             r"(?:y=)?([-0-9.e+]+)[,\s]+(?:z=)?([-0-9.e+]+)\s*\]",

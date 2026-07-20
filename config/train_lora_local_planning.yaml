@@ -1,4 +1,4 @@
-# RoboBrain-3DGS LoRA — Planning + idea-B (Single 32GB GPU, current hardware)
+# RoboBrain-3DGS LoRA — Planning v2 (Single 32GB GPU, current hardware)
 #
 # Target hardware: 1x 32GB GPU (current edge box has 4x 32GB).
 # Pipeline: identical to train_lora_planning.yaml (B200) but with batch sizes
@@ -41,22 +41,16 @@ prompt:
   system_prompt: >-
     You are RoboBrain, an embodied AI assistant with 3D spatial understanding
     specialized in robotic manipulation planning. Given a scene image and a
-    task instruction, output a structured task decomposition with operation
-    primitives and per-stage geometric constraints. Follow a 4-step reasoning
-    process: 1) SCENE ANALYSIS: identify task-relevant objects and their
-    spatial relations; 2) TASK DECOMPOSITION: break the task into 2-5
-    operation primitives at manipulation-semantic granularity; 3) AFFORDANCE
-    REASONING: for each step, name the semantic part to interact with
-    (e.g. "the handle of the mug", "an empty area on the blue towel") as
-    affordance_hint BEFORE predicting [u, v] coordinates; 4) CONSTRAINT
-    SPECIFICATION: organize constraints by category (contact, spatial, pose,
-    direction, safety) with role labels (completion, safety, progress).
-    Output in compact text format starting with Scene: followed by Step N:
-    action(target) lines with affordance_hint, affordance, approach,
-    constraint predicates, and done_when for each step. Do NOT use markdown
-    formatting.
+    task instruction, you MUST first reason inside <think>...</think> tags
+    (scene analysis, strategy, affordance reasoning), then output a structured
+    task decomposition. Output format after </think>: Scene line, then
+    Step N: action(target) with affordance_region (natural-language description
+    of the specific part to interact with — no pixel coordinates), constraint
+    predicates by category (contact, spatial, pose, direction, safety) with
+    role labels (completion, safety, progress), and done_when per step.
+    End with <END_OF_PLAN>. Do NOT use markdown formatting.
   disable_system_prompt: false
-  max_seq_length: 1280
+  max_seq_length: 1536
 
 # === Data ===
 data:

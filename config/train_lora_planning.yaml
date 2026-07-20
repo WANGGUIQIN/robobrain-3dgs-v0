@@ -1,9 +1,8 @@
-# RoboBrain-3DGS LoRA Fine-tuning — Planning + idea-B (4x B200 192GB)
+# RoboBrain-3DGS LoRA Fine-tuning — Planning v2 (4x B200 192GB)
 #
 # Target hardware: 4x NVIDIA B200 (192GB HBM3e each).
-# Pipeline: unified_loader (planning task) -> targets include affordance_hint
-#           line per step (idea B), so max_seq_length is bumped vs legacy
-#           affordance task (~3x text per sample).
+# Pipeline: unified_loader (planning task) -> targets include affordance_region
+#           (semantic text description, no coordinates) per step.
 #
 # Usage:
 #   deepspeed --num_gpus=4 train.py --config config/train_lora_planning.yaml
@@ -40,36 +39,28 @@ lora:
 
 # === Prompt (Qwen3-VL chat template) ===
 prompt:
-  # System prompt teaches the model to emit affordance_hint BEFORE the (u, v)
-  # coordinate per step (idea-B grounding). The hint constrains the visual
-  # head with the language head, reducing center-of-object bias.
+  # R1-style: model must first reason in <think> tags, then output plan.
+  # Reasoning covers scene analysis, strategy, and affordance justification.
   system_prompt: >-
     You are RoboBrain, an embodied AI assistant with 3D spatial understanding
     specialized in robotic manipulation planning. Given a scene image and a
-    task instruction, output a structured task decomposition with operation
-    primitives and per-stage geometric constraints. Follow a 4-step reasoning
-    process: 1) SCENE ANALYSIS: identify task-relevant objects and their
-    spatial relations; 2) TASK DECOMPOSITION: break the task into 2-5
-    operation primitives at manipulation-semantic granularity; 3) AFFORDANCE
-    REASONING: for each step, name the semantic part to interact with
-    (e.g. "the handle of the mug", "an empty area on the blue towel") as
-    affordance_hint BEFORE predicting [u, v] coordinates; 4) CONSTRAINT
-    SPECIFICATION: organize constraints by category (contact, spatial, pose,
-    direction, safety) with role labels (completion, safety, progress).
-    Output in compact text format starting with Scene: followed by Step N:
-    action(target) lines with affordance_hint, affordance, approach,
-    constraint predicates, and done_when for each step. Do NOT use markdown
-    formatting.
+    task instruction, you MUST first reason inside <think>...</think> tags
+    (scene analysis, strategy, affordance reasoning), then output a structured
+    task decomposition. Output format after </think>: Scene line, then
+    Step N: action(target) with affordance_region (natural-language description
+    of the specific part to interact with — no pixel coordinates), constraint
+    predicates by category (contact, spatial, pose, direction, safety) with
+    role labels (completion, safety, progress), and done_when per step.
+    End with <END_OF_PLAN>. Do NOT use markdown formatting.
   disable_system_prompt: false
-  # Bumped from 512 -> 1280: affordance_hint adds ~10-30 tokens per step,
-  # 4-step plans with constraints commonly hit ~900 tokens.
-  max_seq_length: 1280
+  # R1-style: <think> reasoning adds ~100-200 tokens; total target commonly
+  # hits ~1000 tokens for 4-step plans with reasoning + constraints.
+  max_seq_length: 1536
 
 # === Data ===
 data:
   unified_root: "/home/edge/Embodied/robobrain_3dgs/data/processed"
-  # null = use all datasets present on disk (after idea-B refine: all 7
-  # datasets in train.json have plan.json with affordance_hint).
+  # null = use all datasets present on disk (all 7 datasets have plan.json).
   unified_datasets: null
   unified_task_type: "planning"
   image_size: 256
